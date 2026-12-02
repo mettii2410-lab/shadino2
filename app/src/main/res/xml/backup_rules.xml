@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Auto-backup rules for Android 6+.
+  The app database lives in WebView localStorage. This makes sure it is
+  included in Android's auto cloud backup and device-to-device transfer.
+-->
+<full-backup-content>
+    <include domain="file" path="app_webview/"/>
+    <include domain="database" path="."/>
+    <include domain="sharedpref" path="."/>
+</full-backup-content>
