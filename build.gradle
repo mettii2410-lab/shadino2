@@ -1,6 +1,10 @@
 // Top-level build file
 buildscript {
     repositories {
+        // Aliyun mirror first: google() (dl.google.com maven2) currently 404s
+        // on some networks/runners; the mirror serves the same artifacts.
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://maven.aliyun.com/repository/central' }
         google()
         mavenCentral()
     }
@@ -11,6 +15,8 @@ buildscript {
 
 allprojects {
     repositories {
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://maven.aliyun.com/repository/central' }
         google()
         mavenCentral()
     }
