@@ -12,16 +12,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check repo layout (project files at root?)
+        run: |
+          echo "=== root ==="; ls -la
+          test -f app/build.gradle || { echo "::error::پوشه/فایل app در ریشه مخزن نیست — فایل‌ها داخل یک پوشه دیگر (مثلا ShadinoAndroid) آپلود شده‌اند"; exit 1; }
+          test -f gradle/wrapper/gradle-wrapper.jar || { echo "::error::gradle-wrapper.jar در مخزن نیست"; exit 1; }
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      - name: Accept SDK licenses and ensure platform 34
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          ls "$ANDROID_HOME/platforms" || true
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" >/dev/null 2>&1 || true
+          ls "$ANDROID_HOME/platforms" || true
+
       - name: Build debug APK
         run: |
+          sed -i 's/\r$//' gradlew || true
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
