@@ -4,6 +4,8 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -18,6 +20,8 @@ import android.view.Window;
 import android.webkit.WebViewClient;
 
 import java.io.OutputStream;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
 
@@ -90,10 +94,86 @@ public class MainActivity extends Activity {
 
         web.addJavascriptInterface(new Bridge(), "ShadinoAndroid");
         web.loadUrl(APP_URL);
+
+        requestSmsPermission();
     }
 
-    /** JS bridge: window.ShadinoAndroid.saveFile(name, mime, base64) */
+    private static final int REQ_SMS = 21;
+
+    /** Ask the user once for the SMS permission (Android 6+). */
+    private void requestSmsPermission() {
+        if (Build.VERSION.SDK_INT >= 23) {
+            if (checkSelfPermission("android.permission.RECEIVE_SMS")
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(
+                        new String[]{"android.permission.RECEIVE_SMS"}, REQ_SMS);
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode,
+                                           String[] permissions, int[] results) {
+        if (requestCode == REQ_SMS && results.length > 0
+                && results[0] == PackageManager.PERMISSION_GRANTED) {
+            // permission granted: SmsReceiver will now collect bank SMS
+        }
+    }
+
+    /** JS bridge: window.ShadinoAndroid.saveFile(...) and SMS queue access */
     class Bridge {
+        @JavascriptInterface
+        public String getSmsQueue() {
+            try {
+                return getSharedPreferences("shadino_sms", MODE_PRIVATE)
+                        .getString("queue", "[]");
+            } catch (Exception e) {
+                return "[]";
+            }
+        }
+
+        @JavascriptInterface
+        public void clearSmsQueue() {
+            try {
+                getSharedPreferences("shadino_sms", MODE_PRIVATE)
+                        .edit().putString("queue", "[]").apply();
+            } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void setSmsEnabled(String on) {
+            try {
+                getSharedPreferences("shadino_sms", MODE_PRIVATE)
+                        .edit().putBoolean("enabled", "1".equals(on)).apply();
+            } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void setSmsCfg(String sendersJson, String account) {
+            try {
+                getSharedPreferences("shadino_sms", MODE_PRIVATE).edit()
+                        .putString("senders", sendersJson == null ? "[]" : sendersJson)
+                        .putString("ac", account == null ? "" : account)
+                        .apply();
+            } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void removeSmsItem(String ts) {
+            try {
+                SharedPreferences sp =
+                        getSharedPreferences("shadino_sms", MODE_PRIVATE);
+                JSONArray q = new JSONArray(sp.getString("queue", "[]"));
+                JSONArray nq = new JSONArray();
+                for (int i = 0; i < q.length(); i++) {
+                    JSONObject it = q.optJSONObject(i);
+                    if (it == null || !String.valueOf(it.optLong("ts")).equals(ts)) {
+                        nq.put(q.get(i));
+                    }
+                }
+                sp.edit().putString("queue", nq.toString()).apply();
+            } catch (Exception ignored) { }
+        }
         @JavascriptInterface
         public void saveFile(String name, String mime, String base64) {
             if (name == null || name.isEmpty()) name = "shadino-backup.json";
