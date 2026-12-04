@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.app.NotificationManager;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -34,6 +35,7 @@ public class MainActivity extends Activity {
     private String pendingSaveName = null;       // backup / csv file name
     private String pendingSaveMime = null;
     private String pendingSaveData = null;       // base64 payload
+    private String pendingSmsJs = null;          // SMS action waiting for page load
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -59,6 +61,14 @@ public class MainActivity extends Activity {
         s.setTextZoom(100);                    // ignore system font scale, keep layout intact
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (pendingSmsJs != null) {
+                    evalJs(pendingSmsJs);
+                    pendingSmsJs = null;
+                }
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 // keep the app inside the WebView; only http(s) can jump out
@@ -96,17 +106,53 @@ public class MainActivity extends Activity {
         web.loadUrl(APP_URL);
 
         requestSmsPermission();
+        handleSmsIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleSmsIntent(intent);
+    }
+
+    /** Notification tap: open the app and prefill the chosen form. */
+    private void handleSmsIntent(Intent i) {
+        if (i == null || !i.getBooleanExtra("shadino_sms", false)) return;
+        final long ts = i.getLongExtra("sms_ts", 0);
+        final int type = i.getIntExtra("sms_type", -1);
+        try {
+            NotificationManager nm =
+                    (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            nm.cancel((int) (ts % 100000L));
+        } catch (Exception ignored) { }
+        final String js = "smsFromNotify(" + ts + "," + type + ")";
+        web.post(new Runnable() {
+            @Override public void run() {
+                evalJs(js);
+            }
+        });
+        // in case the page has not finished loading yet
+        pendingSmsJs = js;
     }
 
     private static final int REQ_SMS = 21;
 
-    /** Ask the user once for the SMS permission (Android 6+). */
+    /** Ask the user once for SMS + notification permissions (Android 6+). */
     private void requestSmsPermission() {
         if (Build.VERSION.SDK_INT >= 23) {
+            java.util.List<String> need = new java.util.ArrayList<>();
             if (checkSelfPermission("android.permission.RECEIVE_SMS")
-                    != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(
-                        new String[]{"android.permission.RECEIVE_SMS"}, REQ_SMS);
+                    != PackageManager.PERMISSION_GRANTED)
+                need.add("android.permission.RECEIVE_SMS");
+            if (checkSelfPermission("android.permission.READ_SMS")
+                    != PackageManager.PERMISSION_GRANTED)
+                need.add("android.permission.READ_SMS");
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                    != PackageManager.PERMISSION_GRANTED)
+                need.add("android.permission.POST_NOTIFICATIONS");
+            if (!need.isEmpty()) {
+                requestPermissions(need.toArray(new String[0]), REQ_SMS);
             }
         }
     }
@@ -156,6 +202,64 @@ public class MainActivity extends Activity {
                         .putString("ac", account == null ? "" : account)
                         .apply();
             } catch (Exception ignored) { }
+        }
+
+        /** Read past inbox SMS from allowed senders into the queue. */
+        @JavascriptInterface
+        public String scanExistingSms() {
+            try {
+                SharedPreferences sp =
+                        getSharedPreferences("shadino_sms", MODE_PRIVATE);
+                if (!sp.getBoolean("enabled", false)) return "off";
+                if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(
+                        "android.permission.READ_SMS")
+                        != PackageManager.PERMISSION_GRANTED) return "noperm";
+                JSONArray allowed = new JSONArray(sp.getString("senders", "[]"));
+                if (allowed.length() == 0) return "nosenders";
+                String ac = sp.getString("ac", "").trim();
+                android.database.Cursor cur = getContentResolver().query(
+                        Uri.parse("content://sms/inbox"),
+                        new String[]{"address", "body", "date"},
+                        null, null, "date DESC");
+                int added = 0;
+                if (cur != null) {
+                    JSONArray q = new JSONArray(sp.getString("queue", "[]"));
+                    java.util.HashSet<Long> have = new java.util.HashSet<>();
+                    for (int i = 0; i < q.length(); i++) {
+                        JSONObject o = q.optJSONObject(i);
+                        if (o != null) have.add(o.optLong("ts"));
+                    }
+                    while (cur.moveToNext() && added < 20) {
+                        String addr = cur.getString(0), body = cur.getString(1);
+                        long date = cur.getLong(2);
+                        if (addr == null || body == null) continue;
+                        String sa = addr.trim().toLowerCase();
+                        boolean ok = false;
+                        for (int i = 0; i < allowed.length(); i++) {
+                            String a = String.valueOf(allowed.opt(i)).trim().toLowerCase();
+                            if (!a.isEmpty() && (sa.equals(a) || sa.endsWith(a)
+                                    || a.endsWith(sa))) { ok = true; break; }
+                        }
+                        if (!ok) continue;
+                        if (!ac.isEmpty() && !body.contains(ac)) continue;
+                        if (have.contains(date)) continue;
+                        JSONObject it = new JSONObject();
+                        it.put("from", addr).put("text", body).put("ts", date);
+                        q.put(it);
+                        added++;
+                    }
+                    while (q.length() > 50) {
+                        JSONArray n = new JSONArray();
+                        for (int i = 1; i < q.length(); i++) n.put(q.get(i));
+                        q = n;
+                    }
+                    cur.close();
+                    sp.edit().putString("queue", q.toString()).apply();
+                }
+                return String.valueOf(added);
+            } catch (Exception e) {
+                return "err";
+            }
         }
 
         @JavascriptInterface

@@ -107,14 +107,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 <details><summary>پیامک‌های بانکی</summary>
 <label style="display:flex;align-items:center;gap:8px;font-weight:normal"><input type="checkbox" id="sms_on" style="width:auto;margin:0" onchange="smsToggle(this.checked)"> خواندن پیامک واریز و برداشت از بانک</label>
 <div id="sms_body">
-<label for="sms_senders">سرشماره‌های مجاز بانک (هر خط یکی)</label>
-<textarea id="sms_senders" rows="3" placeholder="مثلاً 75053675" style="resize:vertical"></textarea>
+<label for="sms_senders">سرشماره‌های مجاز بانک (هر خط یکی — عددی یا حرفی)</label>
+<textarea id="sms_senders" rows="4" placeholder="مثلاً:\n75053675\nB.QMEHRIRAN\nMBANK" style="resize:vertical"></textarea>
 <label for="sms_ac">شماره حساب / کارت (اختیاری — فقط پیامک‌های حاوی این عدد خوانده شود)</label>
 <input id="sms_ac" class="num" inputmode="numeric" placeholder="مثلاً 62198610...">
 <button class="blue" onclick="saveSmsCfg()">ذخیره تنظیمات پیامک</button>
 <button class="gray" onclick="smsCheckNow()">بررسی پیامک‌های دریافتی</button>
+<button class="blue" onclick="smsScanExisting()">بررسی پیامک‌های قبلی صندوق ورودی</button>
 <div id="sms_list" style="margin-top:8px"></div>
-<div style="font-size:12px;color:#555;margin-top:6px">پیامک فقط از سرشماره‌های بالا خوانده می‌شود و هر پیامک با تأیید خودتان ثبت می‌شود. مبلغ، تاریخ و حساب را قبل از ثبت چک کنید. (فقط در نسخه اندروید)</div>
+<div style="font-size:12px;color:#555;margin-top:6px">پیامک فقط از سرشماره‌های بالا خوانده می‌شود؛ سرشماره می‌تواند عددی (مثل 75053675) یا حرفی (مثل B.QMEHRIRAN بانک مهر ایران) باشد. با هر پیامک بانکی یک اعلان با دکمه‌های «ثبت در دخل/هزینه» هم می‌آید و هر پیامک فقط با تأیید خودتان ثبت می‌شود. (فقط در نسخه اندروید)</div>
 </div>
 </details>
 <details open><summary>بکاپ و بازیابی</summary>
@@ -122,7 +123,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 <label for="restoreFile">فایل بکاپ (.json)</label><input id="restoreFile" type="file" accept=".json,application/json">
 <button onclick="restore()">بازیابی از فایل</button>
 <div style="font-size:12px;color:#555;margin-top:6px">اطلاعات فقط روی همین مرورگر ذخیره می‌شود. پاک کردن اطلاعات سایت‌ها یا مرورگر، داده را پاک می‌کند؛ مرتب بکاپ بگیرید. فایل بکاپ نسخه ویندوز هم قابل بازیابی است.</div></details>
-<div style="text-align:center;font-size:12px;color:#777;margin-top:10px">نسخه موبایل ۱.۱ — دارای خواندن پیامک بانکی</div>
+<div style="text-align:center;font-size:12px;color:#777;margin-top:10px">نسخه موبایل ۱.۲ — پیامک بانکی + اعلان + اسکن</div>
 </div>
 <script>
 'use strict';
@@ -235,6 +236,8 @@ var q=JSON.parse(ShadinoAndroid.getSmsQueue()||'[]');
 if(!q.length){el.innerHTML='<div style="font-size:13px;color:#777;text-align:center;padding:6px">پیامک بانکی جدیدی نیست</div>';return}
 el.innerHTML=q.map(function(m){return smsCard(m)}).join('')}catch(e){}}
 function smsCheckNow(){renderSmsList();toast('بررسی شد')}
+function smsScanExisting(){try{if(!window.ShadinoAndroid||!ShadinoAndroid.scanExistingSms)return toast('فقط در نسخه اندروید');var r=ShadinoAndroid.scanExistingSms();if(r==='off')toast('ابتدا حالت پیامک را روشن کنید',false);else if(r==='noperm')toast('اجازه خواندن پیامک داده نشده',false);else if(r==='nosenders')toast('ابتدا سرشماره‌ها را ذخیره کنید',false);else if(r==='err')toast('اسکن انجام نشد',false);else if(r==='0')toast('پیامک بانکی تازه‌ای در صندوق ورودی نبود');else{toast('✅ '+r+' پیامک از صندوق ورودی اضافه شد');renderSmsList()}}catch(e){toast('اسکن انجام نشد',false)}}
+function smsFromNotify(ts,type){try{show(4);renderSmsList();if(type<0)return;var q=JSON.parse((window.ShadinoAndroid&&ShadinoAndroid.getSmsQueue?ShadinoAndroid.getSmsQueue():'[]')||'[]');for(var i=0;i<q.length;i++){if(String(q[i].ts)===String(ts)){var t=smsParse(q[i].text);if(t)smsAccept(ts,type===0?1:0,t.amt);else toast('متن پیامک قابل تشخیص نبود؛ از لیست پیامک‌ها ثبت کنید',false);return}}toast('پیامک در لیست پیدا نشد',false)}catch(e){}}
 function smsDrop(ts){try{if(window.ShadinoAndroid&&ShadinoAndroid.removeSmsItem)ShadinoAndroid.removeSmsItem(String(ts))}catch(e){}renderSmsList()}
 function smsAccept(ts,isIncome,amt){
 if(isIncome){$('d_edit').value=-1;setToday('d_date');['d_c2c','d_a2a','d_other','d_desc'].forEach(function(x){$(x).value=''});buildPosInputs();resetPosInputs();$('d_c2c').value=fmt(amt);$('d_desc').value='واریز بانکی';show(0);toast('مبلغ در فرم دخل وارد شد؛ بررسی و ثبت کنید')}
